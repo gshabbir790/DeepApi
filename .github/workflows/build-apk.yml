@@ -40,7 +40,10 @@ jobs:
           cp pubspec.yaml /tmp/deepapi_build/
           cp android/app/src/main/AndroidManifest.xml /tmp/deepapi_build/android/app/src/main/
           cp -r android/app/src/main/kotlin/* /tmp/deepapi_build/android/app/src/main/kotlin/
+          cp android/app/proguard-rules.pro /tmp/deepapi_build/android/app/
+          cp scripts/configure-release.py /tmp/deepapi_build/
           cd /tmp/deepapi_build
+          python3 configure-release.py
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build apk --release
