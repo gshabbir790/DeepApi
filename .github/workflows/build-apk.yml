@@ -1,55 +1,50 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+      - name: Locate project (folders or uploaded ZIP)
+        run: |
+          mkdir -p /tmp/src
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            cp -r . /tmp/src/
+          else
+            ZIP=$(find . -maxdepth 2 -iname '*.zip' | head -n1)
+            [ -n "$ZIP" ] || { echo "::error::Upload the project ZIP or keep its folder structure"; exit 1; }
+            unzip -oq "$ZIP" -d /tmp/src
+          fi
+          MF=$(find /tmp/src -path '*/android/app/src/main/AndroidManifest.xml' | head -n1)
+          [ -n "$MF" ] || { echo "::error::AndroidManifest.xml not found"; exit 1; }
+          echo "ROOT=${MF%/android/app/src/main/AndroidManifest.xml}" >> "$GITHUB_ENV"
       - name: Generate Android scaffold and overlay project
         run: |
-          set -euo pipefail
+          cd "$ROOT"
           flutter create --platforms=android --org com.gshabbir --project-name deepapi /tmp/deepapi_build
           rm -rf /tmp/deepapi_build/test
-
-          # Locate project root (supports flat repo or nested subfolder)
-          SRC_ROOT="."
-          if [ ! -f "pubspec.yaml" ]; then
-            FOUND_PUBSPEC=$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1 || true)
-            if [ -n "$FOUND_PUBSPEC" ]; then
-              SRC_ROOT=$(dirname "$FOUND_PUBSPEC")
-            fi
-          fi
-          echo "Using SRC_ROOT=$SRC_ROOT"
-
-          if [ -d "$SRC_ROOT/lib" ]; then
-            rm -rf /tmp/deepapi_build/lib
-            cp -r "$SRC_ROOT/lib" /tmp/deepapi_build/
-          fi
-
-          if [ -f "$SRC_ROOT/pubspec.yaml" ]; then
-            cp "$SRC_ROOT/pubspec.yaml" /tmp/deepapi_build/
-          fi
-
-          MANIFEST_SRC=$(find "$SRC_ROOT" -path "*/src/main/AndroidManifest.xml" | head -n 1 || true)
-          if [ -n "$MANIFEST_SRC" ]; then
-            cp "$MANIFEST_SRC" /tmp/deepapi_build/android/app/src/main/AndroidManifest.xml
-          fi
-
-          KOTLIN_SRC=$(find "$SRC_ROOT" -path "*/src/main/kotlin/*" -maxdepth 8 | head -n 1 || true)
-          if [ -n "$SRC_ROOT/android/app/src/main/kotlin" ] && [ -d "$SRC_ROOT/android/app/src/main/kotlin" ]; then
-            rm -rf /tmp/deepapi_build/android/app/src/main/kotlin/*
-            cp -r "$SRC_ROOT/android/app/src/main/kotlin/." /tmp/deepapi_build/android/app/src/main/kotlin/
-          elif [ -n "$KOTLIN_SRC" ]; then
-            mkdir -p /tmp/deepapi_build/android/app/src/main/kotlin/com/gshabbir/deepapi
-            cp -r "$(dirname "$KOTLIN_SRC")/." /tmp/deepapi_build/android/app/src/main/kotlin/com/gshabbir/deepapi/
-          fi
-
-          # Ensure package/namespace/applicationId matches com.gshabbir.deepapi
-          GRADLE_KTS="/tmp/deepapi_build/android/app/build.gradle.kts"
-          GRADLE_GROOVY="/tmp/deepapi_build/android/app/build.gradle"
-          if [ -f "$GRADLE_KTS" ]; then
-            sed -i 's/com\.gshabbir\.deepapi/com.gshabbir.deepapi/g' "$GRADLE_KTS"
-            sed -i 's/namespace = "[^"]*"/namespace = "com.gshabbir.deepapi"/' "$GRADLE_KTS"
-            sed -i 's/applicationId = "[^"]*"/applicationId = "com.gshabbir.deepapi"/' "$GRADLE_KTS"
-          elif [ -f "$GRADLE_GROOVY" ]; then
-            sed -i 's/namespace "[^"]*"/namespace "com.gshabbir.deepapi"/' "$GRADLE_GROOVY"
-            sed -i 's/applicationId "[^"]*"/applicationId "com.gshabbir.deepapi"/' "$GRADLE_GROOVY"
-          fi
-
+          cp -r lib /tmp/deepapi_build/
+          cp pubspec.yaml /tmp/deepapi_build/
+          cp android/app/src/main/AndroidManifest.xml /tmp/deepapi_build/android/app/src/main/
+          cp -r android/app/src/main/kotlin/* /tmp/deepapi_build/android/app/src/main/kotlin/
           cd /tmp/deepapi_build
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeepAPI-release-apk
+          path: /tmp/deepapi_build/build/app/outputs/flutter-apk/app-release.apk
